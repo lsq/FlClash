@@ -3,9 +3,9 @@ name: build
 on:
   push:
     branches:
-      - '**'
-    tags:
-      - 'v*'
+      - 'android-fetch'
+    # tags:
+      # - 'v*'
   workflow_dispatch:
 
 concurrency:
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
           submodules: true
@@ -88,7 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           submodules: true
 
@@ -183,7 +183,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           submodules: recursive
 
@@ -226,7 +226,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           submodules: recursive
 
@@ -292,7 +292,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
@@ -379,26 +379,26 @@ jobs:
         include:
           - platform: android
             os: ubuntu-latest
-          - platform: windows
-            os: Windows-2022
-            arch: amd64
-          - platform: linux
-            os: ubuntu-22.04
-            arch: amd64
-          - platform: macos
-            os: macos-15-intel
-            arch: amd64
-          - platform: macos
-            os: macos-latest
-            arch: arm64
-          - platform: windows
-            os: windows-11-arm
-            arch: arm64
-            flutter-channel: master
-          - platform: linux
-            os: ubuntu-24.04-arm
-            arch: arm64
-            flutter-channel: master
+          # - platform: windows
+          #   os: Windows-2022
+          #   arch: amd64
+          # - platform: linux
+          #   os: ubuntu-22.04
+          #   arch: amd64
+          # - platform: macos
+          #   os: macos-15-intel
+          #   arch: amd64
+          # - platform: macos
+          #   os: macos-latest
+          #   arch: arm64
+          # - platform: windows
+          #   os: windows-11-arm
+          #   arch: arm64
+          #   flutter-channel: master
+          # - platform: linux
+          #   os: ubuntu-24.04-arm
+          #   arch: arm64
+          #   flutter-channel: master
 
     steps:
       - name: Setup rust
@@ -411,7 +411,7 @@ jobs:
           Add-Content $env:GITHUB_PATH $cargoPath
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           submodules: recursive
 
@@ -423,10 +423,36 @@ jobs:
           sed "s/^version: .*/version: $VERSION/" pubspec.yaml > pubspec.yaml.tmp
           mv pubspec.yaml.tmp pubspec.yaml
 
+      - name: Setup Version
+        run: |
+          curDir=$(pwd)
+          cd core/Clash.Meta
+          git fetch --unshallow 2>/dev/null || git fetch origin
+          prev_commit=$(git rev-parse HEAD~1)
+          echo "Previous commit (HEAD~1): $prev_commit"
+
+          cd $curDir
+          git clone -b Meta https://github.com/MetaCubeX/mihomo.git
+          cd mihomo
+          if latest_tag=$(git describe --tags --abbrev=0 "$prev_commit" 2>/dev/null); then
+            echo "Latest tag at or before $prev_commit: $latest_tag"
+            VERSION=${latest_tag#v}
+            #echo "VERSION=${latest_tag#v}" >> $GITHUB_ENV
+          else
+            echo "No tag found at or before commit $prev_commit"
+            exit 1
+          fi
+          cd $curDir && [ -d mihomo ] && rm -rf mihomo
+          buildTime=$(date)
+          sed -i "s/\(Version[[:space:]]*=[[:space:]]*\"\)[^\"]*/\1$VERSION/" core/Clash.Meta/constant/version.go
+          sed -i "s/\(BuildTime[[:space:]]*=[[:space:]]*\"\)[^\"]*/\1$buildTime/" core/Clash.Meta/constant/version.go
+          cat core/Clash.Meta/constant/version.go
+
       - name: Setup Android Signing
         if: startsWith(matrix.platform,'android')
         run: |
           echo "${{ secrets.KEYSTORE }}" | base64 --decode > android/app/keystore.jks
+          # echo "${{ secrets.SERVICE_JSON }}" | base64 --decode > android/app/google-services.json
           {
             echo "keyAlias=${{ secrets.KEY_ALIAS }}"
             echo "storePassword=${{ secrets.STORE_PASSWORD }}"
@@ -439,6 +465,18 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: ${{ env.BRANCH_CACHE }}
           cache-dependency-path: core/go.sum
+
+      - run: go mod tidy
+        working-directory: core
+        env:
+          CGO_ENABLED: 0
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}-${{ matrix.arch || 'all' }}
+          workspaces: services/helper
+          cache-directories: .dart_tool/hooks_runner
 
       - name: Setup Gradle
         if: startsWith(matrix.platform,'android')
@@ -503,13 +541,21 @@ jobs:
         run: dart tool/package.dart ${{ matrix.platform }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
 
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: artifact-${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) }}
           path: ./dist
           overwrite: true
 
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ./dist/*.apk
+          generate_release_notes: true
+
   upload:
+    if: ${{ false }}
     permissions:
       contents: write
     needs: [ version, build, dart, plugins, go, android, rust, windows-helper-test ]
