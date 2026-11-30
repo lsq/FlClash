@@ -1,7 +1,7 @@
 mod console;
 mod fetch;
 
-use rquickjs::{CatchResultExt, Context, Function, Runtime, Value};
+use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, Function, Value};
 use std::time::{Duration, Instant};
 
 const ENTRY: &str = "main";
@@ -23,56 +23,72 @@ fn evaluate_within(
     proxy: Option<&str>,
     timeout: Duration,
 ) -> Result<String, String> {
-    let runtime = Runtime::new().map_err(|e| format!("{e}"))?;
-    runtime.set_memory_limit(MEMORY_LIMIT);
-    let deadline = Instant::now() + timeout;
-    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
-
-    let context = Context::full(&runtime).map_err(|e| format!("{e}"))?;
-    context.with(|ctx| {
-        console::install(&ctx).catch(&ctx).map_err(describe)?;
-        fetch::install(&ctx, proxy).catch(&ctx).map_err(describe)?;
-        // load js-yaml.min.js
-        ctx.eval::<Value, _>(include_str!("vendor/js-yaml.min.js").as_bytes())
-            .catch(&ctx)
-            .map_err(describe)?;
-        ctx.eval::<Value, _>(script.as_bytes())
-            .catch(&ctx)
-            .map_err(describe)?;
-        // Evaluated as an expression rather than read off `globals()` because a
-        // top-level `const main = ...` is a global lexical binding, not a
-        // property of globalThis.
-        let entry: Function = ctx
-            .eval(ENTRY.as_bytes())
-            .map_err(|_| format!("script does not define {ENTRY}()"))?;
-        let parsed: Value = ctx
-            .json_parse(config)
-            .catch(&ctx)
-            .map_err(|_| "profile is not valid JSON".to_owned())?;
-        let result: Value = entry.call((parsed,)).catch(&ctx).map_err(describe)?;
-        let result = match result.as_promise() {
-            Some(promise) => promise.finish::<Value>().catch(&ctx).map_err(|error| {
-                match error {
-                    // `finish` drains the job queue and gives up once it is empty,
-                    // which only happens for a promise waiting on a timer or I/O.
-                    rquickjs::CaughtError::Error(rquickjs::Error::WouldBlock) => {
-                        format!("{ENTRY}() returned a Promise that did not settle")
-                    }
-                    other => describe(other),
-                }
-            })?,
-            None => result,
-        };
-        if result.is_undefined() || result.is_null() {
-            return Ok(config.to_owned());
-        }
-        let json = ctx
-            .json_stringify(result)
-            .catch(&ctx)
-            .map_err(describe)?
-            .ok_or_else(|| format!("{ENTRY}() returned a value that is not JSON"))?;
-        json.to_string().map_err(|e| format!("{e}"))
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("{e}"))?;
+    runtime.block_on(async {
+        tokio::time::timeout(timeout, run(script, config, proxy, timeout))
+            .await
+            .map_err(|_| format!("script did not finish within {timeout:?}"))?
     })
+}
+
+async fn run(
+    script: &str,
+    config: &str,
+    proxy: Option<&str>,
+    timeout: Duration,
+) -> Result<String, String> {
+    let runtime = AsyncRuntime::new().map_err(|e| format!("{e}"))?;
+    runtime.set_memory_limit(MEMORY_LIMIT).await;
+    let deadline = Instant::now() + timeout;
+    runtime
+        .set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)))
+        .await;
+
+    let context = AsyncContext::full(&runtime)
+        .await
+        .map_err(|e| format!("{e}"))?;
+    context
+        .async_with(async |ctx| {
+            console::install(&ctx).catch(&ctx).map_err(describe)?;
+            fetch::install(&ctx, proxy).catch(&ctx).map_err(describe)?;
+            ctx.eval::<Value, _>(include_str!("vendor/js-yaml.min.js").as_bytes())
+                .catch(&ctx)
+                .map_err(describe)?;
+            ctx.eval::<Value, _>(script.as_bytes())
+                .catch(&ctx)
+                .map_err(describe)?;
+            // A top-level `const` is a lexical binding, not a globalThis property.
+            let entry: Function = ctx
+                .eval(ENTRY.as_bytes())
+                .map_err(|_| format!("script does not define {ENTRY}()"))?;
+            let parsed: Value = ctx
+                .json_parse(config)
+                .catch(&ctx)
+                .map_err(|_| "profile is not valid JSON".to_owned())?;
+            let result: Value = entry.call((parsed,)).catch(&ctx).map_err(describe)?;
+            let result = match result.as_promise() {
+                Some(promise) => promise
+                    .clone()
+                    .into_future::<Value>()
+                    .await
+                    .catch(&ctx)
+                    .map_err(describe)?,
+                None => result,
+            };
+            if result.is_undefined() || result.is_null() {
+                return Ok(config.to_owned());
+            }
+            let json = ctx
+                .json_stringify(result)
+                .catch(&ctx)
+                .map_err(describe)?
+                .ok_or_else(|| format!("{ENTRY}() returned a value that is not JSON"))?;
+            json.to_string().map_err(|e| format!("{e}"))
+        })
+        .await
 }
 
 fn describe(error: rquickjs::CaughtError<'_>) -> String {
@@ -94,7 +110,12 @@ mod tests {
     use serde_json::{json, Value as Json};
 
     fn run(script: &str, config: Json) -> Result<Json, String> {
-        evaluate(script, &config.to_string(), None).map(|out| serde_json::from_str(&out).unwrap())
+        run_within(script, config, TIMEOUT)
+    }
+
+    fn run_within(script: &str, config: Json, timeout: Duration) -> Result<Json, String> {
+        evaluate_within(script, &config.to_string(), None, timeout)
+            .map(|out| serde_json::from_str(&out).unwrap())
     }
 
     #[test]
@@ -150,13 +171,14 @@ mod tests {
 
     #[test]
     fn reports_a_promise_that_never_settles() {
-        let error = run(
+        let error = run_within(
             "function main() { return new Promise(() => {}) }",
             json!({}),
+            Duration::from_millis(100),
         )
         .unwrap_err();
 
-        assert!(error.contains("did not settle"), "{error}");
+        assert!(error.contains("did not finish"), "{error}");
     }
 
     #[test]

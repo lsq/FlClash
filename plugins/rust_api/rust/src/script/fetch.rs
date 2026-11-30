@@ -1,135 +1,99 @@
-use rquickjs::function::Opt;
+use rquickjs::function::{Async, Opt};
 use rquickjs::{Ctx, Function, Object, Result, Value};
-use std::sync::Arc;
 use std::time::Duration;
 
-// Scripts run inside a hard wall-clock budget (see mod.rs::TIMEOUT); fetch's
-// own timeout only needs to keep a hung socket from outliving the interrupt
-// handler by an unreasonable margin.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Certificate verifier that accepts anything. The scripting sandbox targets
-/// hosts the user already trusts (their own subscription/profile endpoints)
-/// and should not fail on self-signed or misconfigured certificates.
-#[derive(Debug)]
-struct NoVerify;
-
-impl rustls::client::danger::ServerCertVerifier for NoVerify {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &rustls::pki_types::CertificateDer<'_>,
-        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> std::result::Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        Ok(rustls::client::danger::ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &rustls::pki_types::CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &rustls::pki_types::CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        vec![
-            rustls::SignatureScheme::RSA_PKCS1_SHA256,
-            rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
-            rustls::SignatureScheme::ED25519,
-        ]
-    }
+fn js_error(message: impl Into<String>) -> rquickjs::Error {
+    rquickjs::Error::new_from_js_message("string", "fetch", message.into())
 }
 
-fn build_agent(proxy: Option<&str>) -> Result<ureq::Agent> {
+fn build_client(proxy: Option<&str>, timeout: Duration) -> Result<reqwest::Client> {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    let tls_config = rustls::ClientConfig::builder()
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(NoVerify))
-        .with_no_client_auth();
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(timeout)
+        .danger_accept_invalid_certs(true);
 
-    // 不设 .timeout() —— ureq 的 timeout 会把 socket 切为非阻塞，
-    // rustls 握手遇到 WouldBlock 会直接报 "Try again" 而不是重试
-    let mut builder = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(5))
-        .timeout_read(REQUEST_TIMEOUT)
-        .timeout_write(REQUEST_TIMEOUT)
-        .tls_config(Arc::new(tls_config));
-
-    // Route through mihomo's own mixed port when the core/TUN is active.
-    // That listener's dialer already protects its own sockets from the
-    // device's TUN routes; a raw socket opened here would not be, and gets
-    // aborted (ECONNABORTED) as soon as it is captured by the tunnel.
     if let Some(proxy) = proxy {
-        let proxy = ureq::Proxy::new(proxy)
-            .map_err(|e| rquickjs::Error::new_from_js_message("string", "Proxy", e.to_string()))?;
-        builder = builder.proxy(proxy);
+        builder =
+            builder.proxy(reqwest::Proxy::all(proxy).map_err(|error| js_error(error.to_string()))?);
     }
 
-    Ok(builder.build())
+    builder.build().map_err(|error| js_error(error.to_string()))
 }
 
-/// Exposes a synchronous, blocking `fetch(url, options?)` to profile scripts.
-/// Unlike the browser API this returns a plain result object rather than a
-/// Promise, since the caller already blocks on the whole script.
-/// `proxy`, if set, is `http://127.0.0.1:<mixed-port>` — mihomo's own local
-/// listener — and every request from this engine is routed through it so it
-/// inherits the VPN-protect handling mihomo's dialer already does.
-pub fn install(ctx: &Ctx<'_>, proxy: Option<&str>) -> Result<()> {
-    let agent = build_agent(proxy)?;
-    let fetch = Function::new(ctx.clone(), move |ctx, url, options| {
-        get(ctx, &agent, url, options)
-    })?;
+pub fn install<'js>(ctx: &Ctx<'js>, proxy: Option<&str>) -> Result<()> {
+    install_with_timeout(ctx, proxy, REQUEST_TIMEOUT)
+}
+
+fn install_with_timeout<'js>(ctx: &Ctx<'js>, proxy: Option<&str>, timeout: Duration) -> Result<()> {
+    let client = build_client(proxy, timeout)?;
+    let fetch = Function::new(
+        ctx.clone(),
+        Async(
+            move |ctx: Ctx<'js>, url: String, options: Opt<Object<'js>>| {
+                let client = client.clone();
+                get(ctx, client, url, options)
+            },
+        ),
+    )?;
     ctx.globals().set("fetch", fetch)
 }
 
-fn get<'js>(
+async fn get<'js>(
     ctx: Ctx<'js>,
-    agent: &ureq::Agent,
+    client: reqwest::Client,
     url: String,
     options: Opt<Object<'js>>,
 ) -> Result<Object<'js>> {
-    let options = options.0;
-    let mut request = agent.get(&url);
+    let mut method = None;
+    let mut body = None;
+    let mut referer = None;
+    let mut headers = Vec::new();
 
-    if let Some(options) = &options {
-        if let Ok(referer) = options.get::<_, String>("referer") {
-            request = request.set("Referer", &referer);
-        }
-        if let Ok(headers) = options.get::<_, Object>("headers") {
-            for entry in headers.props::<String, String>() {
-                let (key, value) = entry?;
-                request = request.set(&key, &value);
+    if let Some(options) = &options.0 {
+        method = options.get::<_, String>("method").ok();
+        body = options.get::<_, String>("body").ok();
+        referer = options.get::<_, String>("referer").ok();
+        if let Ok(values) = options.get::<_, Object>("headers") {
+            for entry in values.props::<String, String>() {
+                headers.push(entry?);
             }
         }
     }
+    drop(options);
 
-    let response = match request.call() {
-        Err(ureq::Error::Transport(ref t))
-            if t.kind() == ureq::ErrorKind::ConnectionFailed
-                || t.to_string().contains("os error 11") =>
-        {
-            agent.get(&url).call() // 重建 request 重试一次
-        }
-        other => other,
+    let method = method.unwrap_or_else(|| "GET".to_owned());
+    let mut request = if method.eq_ignore_ascii_case("GET") {
+        client.get(&url)
+    } else if method.eq_ignore_ascii_case("POST") {
+        client.post(&url)
+    } else {
+        return Err(rquickjs::Exception::throw_message(
+            &ctx,
+            &format!("unsupported method: {method}"),
+        ));
+    };
+    if let Some(body) = body {
+        request = request.body(body);
     }
-    .map_err(|error| rquickjs::Exception::throw_message(&ctx, &error.to_string()))?;
-    let status = response.status();
+    if let Some(referer) = referer {
+        request = request.header("Referer", referer.as_str());
+    }
+    for (key, value) in headers {
+        request = request.header(key.as_str(), value.as_str());
+    }
+
+    let response = request
+        .send()
+        .await
+        .map_err(|error| rquickjs::Exception::throw_message(&ctx, &error.to_string()))?;
+    let status = response.status().as_u16();
     let text = response
-        .into_string()
+        .text()
+        .await
         .map_err(|error| rquickjs::Exception::throw_message(&ctx, &error.to_string()))?;
 
     let result = Object::new(ctx.clone())?;
@@ -144,19 +108,14 @@ fn get<'js>(
     Ok(result)
 }
 
-fn describe(ctx: &Ctx<'_>, error: ureq::Error) -> rquickjs::Error {
-    rquickjs::Exception::throw_message(ctx, &error.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rquickjs::{CatchResultExt, Context, Runtime};
-    use std::io::{BufRead, BufReader, Write};
+    use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::thread;
 
-    // Avoid colliding with the `rquickjs::Result<T>` alias pulled in by `use super::*`.
     type TestResult<T> = std::result::Result<T, String>;
 
     fn serve_once(response: &'static str) -> (String, thread::JoinHandle<Vec<String>>) {
@@ -185,24 +144,108 @@ mod tests {
         (url, handle)
     }
 
-    fn eval(script: &str) -> TestResult<String> {
-        let runtime = Runtime::new().unwrap();
-        let context = Context::full(&runtime).unwrap();
-        context.with(|ctx| {
-            install(&ctx, None)
-                .catch(&ctx)
-                .map_err(super::super::describe)?;
-            let value: Value = ctx
-                .eval(script.as_bytes())
-                .catch(&ctx)
-                .map_err(super::super::describe)?;
-            let json = ctx
-                .json_stringify(value)
-                .catch(&ctx)
-                .map_err(super::super::describe)?
-                .ok_or_else(|| "result is not JSON".to_owned())?;
-            json.to_string().map_err(|e| e.to_string())
+    fn serve_after(response: &'static str, delay: Duration) -> (String, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let url = format!("http://127.0.0.1:{port}/");
+
+        let handle = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            thread::sleep(delay);
+            let mut stream = stream;
+            let _ = stream.write_all(response.as_bytes());
+        });
+
+        (url, handle)
+    }
+
+    fn serve_post(
+        response: &'static str,
+    ) -> (String, thread::JoinHandle<(String, Vec<String>, String)>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let url = format!("http://127.0.0.1:{port}/");
+
+        let handle = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap();
+            let mut headers = Vec::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let line = line.trim_end().to_owned();
+                if line.is_empty() {
+                    break;
+                }
+                headers.push(line);
+            }
+            let content_length = headers
+                .iter()
+                .find_map(|header| {
+                    header
+                        .to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|value| value.trim().parse().ok())
+                })
+                .unwrap_or(0);
+            let mut body = vec![0; content_length];
+            reader.read_exact(&mut body).unwrap();
+            let mut stream = stream;
+            stream.write_all(response.as_bytes()).unwrap();
+
+            (
+                request_line.trim_end().to_owned(),
+                headers,
+                String::from_utf8(body).unwrap(),
+            )
+        });
+
+        (url, handle)
+    }
+
+    fn eval_with_timeout(script: &str, timeout: Duration) -> TestResult<String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?;
+        runtime.block_on(async {
+            let runtime = AsyncRuntime::new().map_err(|error| error.to_string())?;
+            let context = AsyncContext::full(&runtime)
+                .await
+                .map_err(|error| error.to_string())?;
+            context
+                .async_with(async |ctx| {
+                    install_with_timeout(&ctx, None, timeout)
+                        .catch(&ctx)
+                        .map_err(super::super::describe)?;
+                    let value: Value = ctx
+                        .eval(script.as_bytes())
+                        .catch(&ctx)
+                        .map_err(super::super::describe)?;
+                    let value = match value.as_promise() {
+                        Some(promise) => promise
+                            .clone()
+                            .into_future::<Value>()
+                            .await
+                            .catch(&ctx)
+                            .map_err(super::super::describe)?,
+                        None => value,
+                    };
+                    let json = ctx
+                        .json_stringify(value)
+                        .catch(&ctx)
+                        .map_err(super::super::describe)?
+                        .ok_or_else(|| "result is not JSON".to_owned())?;
+                    json.to_string().map_err(|error| error.to_string())
+                })
+                .await
         })
+    }
+
+    fn eval(script: &str) -> TestResult<String> {
+        eval_with_timeout(script, REQUEST_TIMEOUT)
     }
 
     #[test]
@@ -210,7 +253,7 @@ mod tests {
         let (url, handle) = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello");
 
         let result = eval(&format!(
-            "(function() {{ const r = fetch('{url}'); return {{ status: r.status, text: r.text }}; }})()"
+            "(async () => {{ const r = await fetch('{url}'); return {{ status: r.status, text: r.text }}; }})()"
         ))
         .unwrap();
 
@@ -223,17 +266,35 @@ mod tests {
         let (url, handle) = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
 
         eval(&format!(
-            "fetch('{url}', {{ headers: {{ 'X-Test': 'abc' }}, referer: 'https://example.com' }})"
+            "(async () => {{ await fetch('{url}', {{ headers: {{ 'X-Test': 'abc' }}, referer: 'https://example.com' }}); return null; }})()"
         ))
         .unwrap();
 
         let headers = handle.join().unwrap();
         assert!(headers
             .iter()
-            .any(|h| h.eq_ignore_ascii_case("x-test: abc")));
-        assert!(headers.iter().any(|h| h
+            .any(|header| header.eq_ignore_ascii_case("x-test: abc")));
+        assert!(headers.iter().any(|header| header
             .to_ascii_lowercase()
             .starts_with("referer: https://example.com")));
+    }
+
+    #[test]
+    fn posts_a_body() {
+        let (url, handle) = serve_post("HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nok");
+
+        let result = eval(&format!(
+            "(async () => {{ const r = await fetch('{url}', {{ method: 'POST', body: 'a=1&b=2', headers: {{ 'Content-Type': 'application/x-www-form-urlencoded' }} }}); return {{ status: r.status, text: r.text }}; }})()"
+        ))
+        .unwrap();
+
+        let (request_line, headers, body) = handle.join().unwrap();
+        assert_eq!(request_line, "POST / HTTP/1.1");
+        assert!(headers
+            .iter()
+            .any(|header| header.eq_ignore_ascii_case("content-length: 7")));
+        assert_eq!(body, "a=1&b=2");
+        assert_eq!(result, r#"{"status":201,"text":"ok"}"#);
     }
 
     #[test]
@@ -247,7 +308,7 @@ mod tests {
         let (url, handle) = serve_once(Box::leak(response.into_boxed_str()));
 
         let result = eval(&format!(
-            "(function() {{ const r = fetch('{url}'); return r.json(); }})()"
+            "(async () => {{ const r = await fetch('{url}'); return r.json(); }})()"
         ))
         .unwrap();
 
@@ -261,15 +322,35 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         drop(listener);
 
-        let error = eval(&format!("fetch('http://127.0.0.1:{port}/')")).unwrap_err();
+        let error = eval(&format!(
+            "(async () => {{ await fetch('http://127.0.0.1:{port}/'); }})()"
+        ))
+        .unwrap_err();
 
         assert!(!error.is_empty());
     }
 
     #[test]
     fn an_invalid_url_is_a_catchable_error() {
-        let error = eval("fetch('not a url')").unwrap_err();
+        let error = eval("(async () => { await fetch('not a url'); })()").unwrap_err();
 
+        assert!(!error.is_empty());
+    }
+
+    #[test]
+    fn a_slow_response_times_out() {
+        let (url, handle) = serve_after(
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+            Duration::from_millis(300),
+        );
+
+        let error = eval_with_timeout(
+            &format!("(async () => {{ await fetch('{url}'); }})()"),
+            Duration::from_millis(50),
+        )
+        .unwrap_err();
+
+        handle.join().unwrap();
         assert!(!error.is_empty());
     }
 }

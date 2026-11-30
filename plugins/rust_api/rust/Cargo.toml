@@ -10,16 +10,16 @@ crate-type = ["cdylib", "staticlib"]
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
 encoding_rs = "0.8"
-rquickjs = { version = "0.12", default-features = false }
+rquickjs = { version = "0.12", default-features = false, features = ["futures"] }
 ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
 rustls = {version = "0.23.45", default-features= false, features = ["ring"]}
-ureq = {version = "2", default-features= false, features = ["tls"]}
+reqwest = { version = "0.13", default-features = false, features = ["charset", "rustls-no-provider"] }
 
 # The IPC server exists so a desktop Core process can talk to the app. Android
 # loads the Core in-process, so nothing below is built into the Android library.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 interprocess = { version = "2", features = ["tokio"] }
-tokio = { version = "1.36", features = ["io-util", "macros", "rt", "sync", "time"] }
+tokio = { version = "1.36", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 global-hotkey = "0.8"
 
 [target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
@@ -28,7 +28,8 @@ libc = "0.2"
 # rquickjs ships pre-generated bindings for every target this project builds
 # except the Android ones, which have to be generated during the build.
 [target.'cfg(target_os = "android")'.dependencies]
-rquickjs = { version = "0.12", default-features = false, features = ["bindgen"] }
+rquickjs = { version = "0.12", default-features = false, features = ["bindgen", "futures"] }
+tokio = { version = "1.36", features = ["macros", "net", "rt", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
