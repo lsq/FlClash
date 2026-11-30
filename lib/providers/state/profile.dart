@@ -55,7 +55,11 @@ Future<ClashConfig?> scriptOutbounds(Ref ref, int profileId) async {
     return null;
   }
   final config = await ref.read(coreHandlerProvider).readConfig(profileId);
-  return evaluateOutbounds(content, config);
+  return evaluateOutbounds(
+    content,
+    config,
+    logScriptConsole: ref.read(appSettingProvider).scriptConsoleLogs,
+  );
 }
 
 @Riverpod(retry: _noRetry)

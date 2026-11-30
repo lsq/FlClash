@@ -58,6 +58,8 @@
   "autoRunDesc": "自动运行会在打开应用时启动代理。",
   "logcat": "日志捕获",
   "logcatDesc": "关闭日志捕获会隐藏日志入口。",
+  "scriptConsoleLogs": "脚本控制台日志",
+  "scriptConsoleLogsDesc": "在应用日志中显示 Profile 脚本的控制台输出。",
   "autoCheckUpdate": "自动检查更新",
   "updateChannel": "更新渠道",
   "updateChannelStable": "正式版",

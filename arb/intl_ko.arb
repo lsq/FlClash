@@ -58,6 +58,8 @@
   "autoRunDesc": "자동 시작은 앱을 열 때 프록시를 시작합니다.",
   "logcat": "Logcat",
   "logcatDesc": "Logcat을 끄면 로그 항목이 숨겨집니다.",
+  "scriptConsoleLogs": "스크립트 콘솔 로그",
+  "scriptConsoleLogsDesc": "프로필 스크립트의 콘솔 출력을 앱 로그에 표시합니다.",
   "autoCheckUpdate": "업데이트 자동 확인",
   "updateChannel": "업데이트 채널",
   "updateChannelStable": "정식 버전",

@@ -1,7 +1,13 @@
+use std::cell::RefCell;
+
 use rquickjs::function::Rest;
 use rquickjs::{Ctx, Function, Object, Result, Value};
 
 const LEVELS: [&str; 6] = ["log", "info", "warn", "error", "debug", "trace"];
+
+thread_local! {
+    static LINES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
 
 /// Scripts written for other clients log while they work. Without a `console`
 /// the first such call aborts the whole profile, so provide one.
@@ -14,12 +20,21 @@ pub fn install(ctx: &Ctx<'_>) -> Result<()> {
     ctx.globals().set("console", console)
 }
 
+pub fn reset() {
+    LINES.with(|lines| lines.borrow_mut().clear());
+}
+
+pub fn take() -> Vec<String> {
+    LINES.with(|lines| std::mem::take(&mut *lines.borrow_mut()))
+}
+
 fn write<'js>(level: &str, ctx: Ctx<'js>, args: Rest<Value<'js>>) {
     let line = args
         .iter()
         .map(|value| format(&ctx, value))
         .collect::<Vec<_>>()
         .join(" ");
+    LINES.with(|lines| lines.borrow_mut().push(format!("{level}\t{line}")));
     eprintln!("[script:{level}] {line}");
 }
 

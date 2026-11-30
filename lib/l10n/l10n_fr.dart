@@ -187,6 +187,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get logcatDesc => 'Désactiver Logcat masque l’entrée Journaux.';
 
   @override
+  String get scriptConsoleLogs => 'Journaux de la console des scripts';
+
+  @override
+  String get scriptConsoleLogsDesc =>
+      'Afficher la sortie console des scripts de profil dans les journaux de l’application.';
+
+  @override
   String get autoCheckUpdate => 'Rechercher les mises à jour automatiquement';
 
   @override

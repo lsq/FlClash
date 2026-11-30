@@ -90,6 +90,7 @@ _AppSettingProps _$AppSettingPropsFromJson(
         ),
       ) ??
       const {},
+  scriptConsoleLogs: json['scriptConsoleLogs'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$AppSettingPropsToJson(_AppSettingProps instance) =>
@@ -127,6 +128,7 @@ Map<String, dynamic> _$AppSettingPropsToJson(_AppSettingProps instance) =>
       'serviceOrder': instance.serviceOrder,
       'disabledServices': instance.disabledServices,
       'tableColumnWidths': instance.tableColumnWidths,
+      'scriptConsoleLogs': instance.scriptConsoleLogs,
     };
 
 const _$TabAnimationEnumMap = {

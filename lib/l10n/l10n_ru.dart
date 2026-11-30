@@ -188,6 +188,13 @@ class AppLocalizationsRu extends AppLocalizations {
       'При отключении захвата логов раздел логов скрывается.';
 
   @override
+  String get scriptConsoleLogs => 'Логи консоли скриптов';
+
+  @override
+  String get scriptConsoleLogsDesc =>
+      'Показывать вывод консоли скриптов профиля в журналах приложения.';
+
+  @override
   String get autoCheckUpdate => 'Автопроверка обновлений';
 
   @override

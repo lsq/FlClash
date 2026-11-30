@@ -186,6 +186,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get logcatDesc => 'Logcat을 끄면 로그 항목이 숨겨집니다.';
 
   @override
+  String get scriptConsoleLogs => '스크립트 콘솔 로그';
+
+  @override
+  String get scriptConsoleLogsDesc => '프로필 스크립트의 콘솔 출력을 앱 로그에 표시합니다.';
+
+  @override
   String get autoCheckUpdate => '업데이트 자동 확인';
 
   @override

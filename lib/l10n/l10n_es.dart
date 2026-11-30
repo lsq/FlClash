@@ -188,6 +188,13 @@ class AppLocalizationsEs extends AppLocalizations {
       'Si desactivas Logcat, se oculta la entrada de registros.';
 
   @override
+  String get scriptConsoleLogs => 'Registros de consola de scripts';
+
+  @override
+  String get scriptConsoleLogsDesc =>
+      'Mostrar la salida de consola de los scripts de perfil en los registros de la aplicación.';
+
+  @override
   String get autoCheckUpdate => 'Buscar actualizaciones automáticamente';
 
   @override

@@ -219,11 +219,13 @@ ConfigToggleItem _clashToggle({
 
 ConfigToggleItem _appSettingToggle({
   required ConfigLabel title,
+  ConfigLabel? subtitle,
   required bool Function(AppSettingProps state) select,
   required AppSettingProps Function(AppSettingProps state, bool value) update,
 }) {
   return ConfigToggleItem(
     title: title,
+    subtitle: subtitle,
     selector: appSettingProvider.select(select),
     onChanged: (ref, value) => ref
         .read(appSettingProvider.notifier)
@@ -368,6 +370,12 @@ class GeneralView extends ConsumerWidget {
         title: (l) => l.logcat,
         select: (state) => state.openLogs,
         update: (state, value) => state.copyWith(openLogs: value),
+      ),
+      _appSettingToggle(
+        title: (l) => l.scriptConsoleLogs,
+        subtitle: (l) => l.scriptConsoleLogsDesc,
+        select: (state) => state.scriptConsoleLogs,
+        update: (state, value) => state.copyWith(scriptConsoleLogs: value),
       ),
     ];
   }

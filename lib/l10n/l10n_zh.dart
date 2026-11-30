@@ -186,6 +186,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get logcatDesc => '关闭日志捕获会隐藏日志入口。';
 
   @override
+  String get scriptConsoleLogs => '脚本控制台日志';
+
+  @override
+  String get scriptConsoleLogsDesc => '在应用日志中显示 Profile 脚本的控制台输出。';
+
+  @override
   String get autoCheckUpdate => '自动检查更新';
 
   @override

@@ -1,14 +1,17 @@
 import 'dart:convert';
 
 import 'package:fl_clash/common/exception.dart';
+import 'package:fl_clash/common/print.dart';
+import 'package:fl_clash/common/provider_reader.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/clash_config.dart';
-import 'package:fl_clash/common/provider_reader.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_api/rust_api.dart';
+
+const _scriptLogsKey = '__flclash_script_logs';
 
 typedef ScriptEvaluator =
     Future<String> Function({
@@ -38,14 +41,22 @@ Future<Map<String, dynamic>> handleEvaluate(
   } catch (e) {
     throw MessageException(e.toString());
   }
-  return _decodeConfig(result);
+  final scriptResult = _decodeScriptResult(result);
+  if (scriptResult.logs.isNotEmpty) {
+    _reportScriptLogs(
+      scriptResult.logs,
+      enabled: read(appSettingProvider).scriptConsoleLogs,
+    );
+  }
+  return scriptResult.config;
 }
 
 /// What a target can name once [scriptContent] has run over [config].
 Future<ClashConfig> evaluateOutbounds(
   String scriptContent,
-  Map<String, dynamic> config,
-) async {
+  Map<String, dynamic> config, {
+  required bool logScriptConsole,
+}) async {
   final input = await compute(_encodeConfig, config);
   final String result;
   try {
@@ -53,7 +64,9 @@ Future<ClashConfig> evaluateOutbounds(
   } catch (e) {
     throw MessageException(e.toString());
   }
-  return compute(_outboundsOf, result);
+  final output = await compute(_outboundsOf, result);
+  _reportScriptLogs(output.logs, enabled: logScriptConsole);
+  return output.config;
 }
 
 String _encodeConfig(Map<String, dynamic> config) => json.encode({
@@ -61,36 +74,67 @@ String _encodeConfig(Map<String, dynamic> config) => json.encode({
   'proxy-providers': config['proxy-providers'] ?? {},
 });
 
-ClashConfig _outboundsOf(String result) {
-  final config = _decodeConfig(result);
+({ClashConfig config, List<String> logs}) _outboundsOf(String result) {
+  final (:config, :logs) = _decodeScriptResult(result);
   List<Map<String, Object?>> outbounds(Object? items) => [
     if (items is List)
       for (final item in items)
         if (item is Map) {'name': item['name'], 'type': item['type']},
   ];
   final rules = config['rules'];
-  return ClashConfig.fromJson({
-    'proxies': outbounds(config['proxies']),
-    'proxy-groups': outbounds(config['proxy-groups']),
-    'rules': [
-      if (rules is List)
-        for (final rule in rules)
-          if (rule is String &&
-              rule.split(',').first.trim().toUpperCase() ==
-                  RuleAction.MATCH.value)
-            rule,
-    ],
-  });
+  return (
+    config: ClashConfig.fromJson({
+      'proxies': outbounds(config['proxies']),
+      'proxy-groups': outbounds(config['proxy-groups']),
+      'rules': [
+        if (rules is List)
+          for (final rule in rules)
+            if (rule is String &&
+                rule.split(',').first.trim().toUpperCase() ==
+                    RuleAction.MATCH.value)
+              rule,
+      ],
+    }),
+    logs: logs,
+  );
 }
 
-Map<String, dynamic> _decodeConfig(String result) {
+({Map<String, dynamic> config, List<String> logs}) _decodeScriptResult(
+  String result,
+) {
   final decoded = json.decode(result);
   if (decoded is! Map<String, dynamic>) {
     throw const MessageException(
       'script did not return a configuration object',
     );
   }
-  return decoded;
+  final rawLogs = decoded.remove(_scriptLogsKey);
+  return (
+    config: decoded,
+    logs: [
+      if (rawLogs is List)
+        for (final line in rawLogs)
+          if (line is String) line,
+    ],
+  );
+}
+
+void _reportScriptLogs(List<String> logs, {required bool enabled}) {
+  if (!enabled) return;
+  for (final line in logs) {
+    final separator = line.indexOf('\t');
+    final level = separator < 0 ? 'log' : line.substring(0, separator);
+    final message = separator < 0 ? line : line.substring(separator + 1);
+    commonPrint.log(
+      '[script:$level] $message',
+      logLevel: switch (level) {
+        'warn' => LogLevel.warning,
+        'error' => LogLevel.error,
+        'debug' || 'trace' => LogLevel.debug,
+        _ => LogLevel.info,
+      },
+    );
+  }
 }
 
 /// Mirrors `FlClashHttpOverrides.findProxyForReader`: fetch() inside a

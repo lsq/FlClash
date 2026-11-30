@@ -58,6 +58,8 @@
   "autoRunDesc": "Le démarrage automatique active le proxy à l’ouverture de l’app.",
   "logcat": "Logcat",
   "logcatDesc": "Désactiver Logcat masque l’entrée Journaux.",
+  "scriptConsoleLogs": "Journaux de la console des scripts",
+  "scriptConsoleLogsDesc": "Afficher la sortie console des scripts de profil dans les journaux de l’application.",
   "autoCheckUpdate": "Rechercher les mises à jour automatiquement",
   "updateChannel": "Canal de mise à jour",
   "updateChannelStable": "Stable",

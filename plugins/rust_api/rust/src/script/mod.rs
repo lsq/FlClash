@@ -1,10 +1,11 @@
 mod console;
 mod fetch;
 
-use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, Function, Value};
+use rquickjs::{Array, AsyncContext, AsyncRuntime, CatchResultExt, Function, Value};
 use std::time::{Duration, Instant};
 
 const ENTRY: &str = "main";
+const SCRIPT_LOGS: &str = "__flclash_script_logs";
 // A profile script is a pure transform that finishes in milliseconds. Anything
 // still running after this is a loop the user cannot otherwise escape, since
 // the evaluation blocks the profile from being applied.
@@ -40,6 +41,7 @@ async fn run(
     proxy: Option<&str>,
     timeout: Duration,
 ) -> Result<String, String> {
+    console::reset();
     let runtime = AsyncRuntime::new().map_err(|e| format!("{e}"))?;
     runtime.set_memory_limit(MEMORY_LIMIT).await;
     let deadline = Instant::now() + timeout;
@@ -78,8 +80,28 @@ async fn run(
                     .map_err(describe)?,
                 None => result,
             };
-            if result.is_undefined() || result.is_null() {
-                return Ok(config.to_owned());
+            let logs = console::take();
+            let result = if result.is_undefined() || result.is_null() {
+                if logs.is_empty() {
+                    return Ok(config.to_owned());
+                }
+                ctx.json_parse(config)
+                    .catch(&ctx)
+                    .map_err(|_| "profile is not valid JSON".to_owned())?
+            } else {
+                result
+            };
+            if !logs.is_empty() {
+                let object = result.as_object().ok_or_else(|| {
+                    format!("{ENTRY}() returned a value that is not a JSON object")
+                })?;
+                let lines = Array::new(ctx.clone()).map_err(|error| error.to_string())?;
+                for (index, line) in logs.into_iter().enumerate() {
+                    lines.set(index, line).map_err(|error| error.to_string())?;
+                }
+                object
+                    .set(SCRIPT_LOGS, lines)
+                    .map_err(|error| error.to_string())?;
             }
             let json = ctx
                 .json_stringify(result)
@@ -114,8 +136,17 @@ mod tests {
     }
 
     fn run_within(script: &str, config: Json, timeout: Duration) -> Result<Json, String> {
-        evaluate_within(script, &config.to_string(), None, timeout)
-            .map(|out| serde_json::from_str(&out).unwrap())
+        let mut result: Json = serde_json::from_str(&evaluate_within(
+            script,
+            &config.to_string(),
+            None,
+            timeout,
+        )?)
+        .map_err(|error| error.to_string())?;
+        if let Some(object) = result.as_object_mut() {
+            object.remove(SCRIPT_LOGS);
+        }
+        Ok(result)
     }
 
     #[test]

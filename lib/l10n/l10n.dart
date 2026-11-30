@@ -462,6 +462,18 @@ abstract class AppLocalizations {
   /// **'Turning off Logcat hides the logs entry.'**
   String get logcatDesc;
 
+  /// No description provided for @scriptConsoleLogs.
+  ///
+  /// In en, this message translates to:
+  /// **'Script console logs'**
+  String get scriptConsoleLogs;
+
+  /// No description provided for @scriptConsoleLogsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Show console output from profile scripts in app logs.'**
+  String get scriptConsoleLogsDesc;
+
   /// No description provided for @autoCheckUpdate.
   ///
   /// In en, this message translates to:

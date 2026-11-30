@@ -58,6 +58,8 @@
   "autoRunDesc": "自動実行はアプリを開いたときにプロキシを開始します。",
   "logcat": "ログキャプチャ",
   "logcatDesc": "ログキャプチャを無効にすると、ログの入り口が非表示になります。",
+  "scriptConsoleLogs": "スクリプトコンソールログ",
+  "scriptConsoleLogsDesc": "プロファイルスクリプトのコンソール出力をアプリログに表示します。",
   "autoCheckUpdate": "更新の自動チェック",
   "updateChannel": "アップデートチャンネル",
   "updateChannelStable": "安定版",

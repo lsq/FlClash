@@ -58,6 +58,8 @@
   "autoRunDesc": "Auto run starts the proxy when the app opens.",
   "logcat": "Logcat",
   "logcatDesc": "Turning off Logcat hides the logs entry.",
+  "scriptConsoleLogs": "Script console logs",
+  "scriptConsoleLogsDesc": "Show console output from profile scripts in app logs.",
   "autoCheckUpdate": "Auto check for updates",
   "updateChannel": "Update channel",
   "updateChannelStable": "Stable",

@@ -58,6 +58,8 @@
   "autoRunDesc": "La ejecución automática inicia el proxy al abrir la app.",
   "logcat": "Logcat",
   "logcatDesc": "Si desactivas Logcat, se oculta la entrada de registros.",
+  "scriptConsoleLogs": "Registros de consola de scripts",
+  "scriptConsoleLogsDesc": "Mostrar la salida de consola de los scripts de perfil en los registros de la aplicación.",
   "autoCheckUpdate": "Buscar actualizaciones automáticamente",
   "updateChannel": "Canal de actualización",
   "updateChannelStable": "Estable",
