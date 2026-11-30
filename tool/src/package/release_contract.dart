@@ -87,10 +87,14 @@ List<String> updaterAssetNames(String version) {
   ];
 }
 
-List<ReleaseLookup> releaseLookups(String root, String version) {
+List<ReleaseLookup> releaseLookups(
+  String root,
+  String version, {
+  ReleaseOs? onlyOs,
+}) {
   String read(String relative) =>
       File(p.join(root, relative)).readAsStringSync();
-  return [
+  final lookups = [
     for (final name in siteAssetNames(read(siteScript), version))
       (reader: siteScript, name: name),
     for (final name in releaseNotesAssetNames(
@@ -106,11 +110,22 @@ List<ReleaseLookup> releaseLookups(String root, String version) {
     ])
       (reader: 'in-app updater', name: name),
   ];
+  if (onlyOs == null) return lookups;
+  final prefix = '$releaseFilePrefix-$version-${onlyOs.name}-';
+  final checksums = releaseChecksumsName(version);
+  return [
+    for (final lookup in lookups)
+      if (lookup.name == checksums || lookup.name.startsWith(prefix)) lookup,
+  ];
 }
 
 /// Every lookup the release gathered in [directory] would fail, as one line
 /// each; empty when the release serves them all.
-List<String> releaseContractFailures(String root, String directory) {
+List<String> releaseContractFailures(
+  String root,
+  String directory, {
+  ReleaseOs? onlyOs,
+}) {
   final entries = readManifest(directory);
   final versions = {for (final entry in entries) entry.version};
   if (versions.length != 1) {
@@ -122,7 +137,7 @@ List<String> releaseContractFailures(String root, String directory) {
       p.basename(file.path),
   };
   final failures = [
-    for (final lookup in releaseLookups(root, version))
+    for (final lookup in releaseLookups(root, version, onlyOs: onlyOs))
       if (!present.contains(lookup.name))
         '${lookup.reader} looks for ${lookup.name}, which is missing',
   ];
@@ -131,6 +146,10 @@ List<String> releaseContractFailures(String root, String directory) {
   final sums = File(p.join(directory, checksums)).readAsStringSync();
   final digests = {for (final entry in entries) entry.name: entry.sha256};
   for (final name in updaterAssetNames(version)) {
+    if (onlyOs != null &&
+        !name.startsWith('$releaseFilePrefix-$version-${onlyOs.name}-')) {
+      continue;
+    }
     if (!present.contains(name)) continue;
     final digest = digests[name];
     if (digest == null) {

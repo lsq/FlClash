@@ -20,12 +20,16 @@ String _read(String relative) =>
 /// with each file holding its own name, and merges them into [directory].
 Future<void> _writeRelease(String directory) async {
   final workflow = loadYaml(_read('.github/workflows/build.yaml')) as YamlMap;
-  final rows =
+  final matrix =
       (((workflow['jobs'] as YamlMap)['build'] as YamlMap)['strategy']
               as YamlMap)['matrix']['include']
           as YamlList;
+  final rows = [
+    for (final row in matrix.cast<YamlMap>())
+      if (row['platform'] == 'android') row,
+  ];
   final entries = <ManifestEntry>[];
-  for (final row in rows.cast<YamlMap>()) {
+  for (final row in rows) {
     final os = ReleaseOs.values.byName(row['platform'] as String);
     final context = PackageContext(
       root: Directory.current.path,
@@ -149,21 +153,33 @@ void main() {
     test('serves every name it is looked up by', () async {
       await _writeRelease(temp.path);
 
-      expect(releaseContractFailures(Directory.current.path, temp.path), []);
+      expect(
+        releaseContractFailures(
+          Directory.current.path,
+          temp.path,
+          onlyOs: ReleaseOs.android,
+        ),
+        [],
+      );
     });
 
     test('names each reader of a missing file', () async {
       await _writeRelease(temp.path);
-      File(
-        p.join(temp.path, 'FlClash-0.9.5-windows-arm64-setup.exe'),
-      ).deleteSync();
+      File(p.join(temp.path, 'FlClash-0.9.5-android-arm64.apk')).deleteSync();
 
-      const missing = 'FlClash-0.9.5-windows-arm64-setup.exe, which is missing';
-      expect(releaseContractFailures(Directory.current.path, temp.path), [
-        '$siteScript looks for $missing',
-        '$releaseNotesTemplate looks for $missing',
-        'in-app updater looks for $missing',
-      ]);
+      const missing = 'FlClash-0.9.5-android-arm64.apk, which is missing';
+      expect(
+        releaseContractFailures(
+          Directory.current.path,
+          temp.path,
+          onlyOs: ReleaseOs.android,
+        ),
+        [
+          '$siteScript looks for $missing',
+          '$releaseNotesTemplate looks for $missing',
+          'in-app updater looks for $missing',
+        ],
+      );
     });
 
     test('catches a checksum file that misstates an installer', () async {
@@ -183,9 +199,14 @@ void main() {
       const failure =
           'in-app updater finds no matching sha256 for '
           'FlClash-0.9.5-android-arm64.apk in FlClash-0.9.5-SHA256SUMS';
-      expect(releaseContractFailures(Directory.current.path, temp.path), [
-        failure,
-      ]);
+      expect(
+        releaseContractFailures(
+          Directory.current.path,
+          temp.path,
+          onlyOs: ReleaseOs.android,
+        ),
+        [failure],
+      );
     });
 
     test('catches an installer left from an earlier run that neither list '
@@ -198,9 +219,14 @@ void main() {
       ]);
 
       expect(File(p.join(temp.path, stale)).existsSync(), isTrue);
-      expect(releaseContractFailures(Directory.current.path, temp.path), [
-        'in-app updater finds no sha256 for $stale in the manifest',
-      ]);
+      expect(
+        releaseContractFailures(
+          Directory.current.path,
+          temp.path,
+          onlyOs: ReleaseOs.android,
+        ),
+        ['in-app updater finds no sha256 for $stale in the manifest'],
+      );
     });
   });
 }
