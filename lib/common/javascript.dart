@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/print.dart';
 import 'package:fl_clash/common/provider_reader.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/clash_config.dart';
+import 'package:fl_clash/models/config.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:flutter/foundation.dart';
@@ -55,12 +57,17 @@ Future<Map<String, dynamic>> handleEvaluate(
 Future<ClashConfig> evaluateOutbounds(
   String scriptContent,
   Map<String, dynamic> config, {
+  required ProviderReader read,
   required bool logScriptConsole,
 }) async {
   final input = await compute(_encodeConfig, config);
   final String result;
   try {
-    result = await scriptEvaluator(script: scriptContent, config: input);
+    result = await scriptEvaluator(
+      script: scriptContent,
+      config: input,
+      proxy: _resolveScriptProxy(read),
+    );
   } catch (e) {
     throw MessageException(e.toString());
   }
@@ -148,5 +155,13 @@ String? _resolveScriptProxy(ProviderReader read) {
   final mixedPort = read(
     patchClashConfigProvider.select((state) => state.mixedPort),
   );
-  return 'http://127.0.0.1:$mixedPort';
+  final credentials = read(
+    networkSettingProvider.select((state) => state.authentication),
+  ).credentials;
+  return Uri(
+    scheme: 'http',
+    userInfo: credentials.isNotEmpty ? credentials.first : null,
+    host: localhost,
+    port: mixedPort,
+  ).toString();
 }

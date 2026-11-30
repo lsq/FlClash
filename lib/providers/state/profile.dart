@@ -58,6 +58,7 @@ Future<ClashConfig?> scriptOutbounds(Ref ref, int profileId) async {
   return evaluateOutbounds(
     content,
     config,
+    read: ref.read,
     logScriptConsole: ref.read(appSettingProvider).scriptConsoleLogs,
   );
 }

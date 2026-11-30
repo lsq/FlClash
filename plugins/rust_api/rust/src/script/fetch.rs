@@ -2,7 +2,7 @@ use rquickjs::function::{Async, Opt};
 use rquickjs::{Ctx, Function, Object, Result, Value};
 use std::time::Duration;
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn js_error(message: impl Into<String>) -> rquickjs::Error {
     rquickjs::Error::new_from_js_message("string", "fetch", message.into())
@@ -17,8 +17,10 @@ fn build_client(proxy: Option<&str>, timeout: Duration) -> Result<reqwest::Clien
         .danger_accept_invalid_certs(true);
 
     if let Some(proxy) = proxy {
-        builder =
-            builder.proxy(reqwest::Proxy::all(proxy).map_err(|error| js_error(error.to_string()))?);
+        let proxy = reqwest::Proxy::all(proxy)
+            .map_err(|error| js_error(error.to_string()))?
+            .no_proxy(reqwest::NoProxy::from_string("127.0.0.0/8,::1,localhost"));
+        builder = builder.proxy(proxy);
     }
 
     builder.build().map_err(|error| js_error(error.to_string()))
