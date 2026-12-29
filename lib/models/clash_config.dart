@@ -264,6 +264,7 @@ const customProxyTypes = [
   'sudoku',
   'masque',
   'trusttunnel',
+  'naive',
   'openvpn',
   'tailscale',
   'zerotier',
@@ -417,7 +418,8 @@ extension CustomProxyExt on CustomProxy {
     'tuic' ||
     'shadowquic' ||
     'gost-relay' ||
-    'trusttunnel' => const {'server', 'port'},
+    'trusttunnel' ||
+    'naive' => const {'server', 'port'},
     _ => const {},
   };
 
@@ -449,6 +451,7 @@ extension CustomProxyExt on CustomProxy {
     'ssh' ||
     'shadowquic' ||
     'trusttunnel' ||
+    'naive' ||
     'gost-relay' ||
     'openvpn' => const [ProxyField.username, ProxyField.password],
     _ => const [],
@@ -551,6 +554,7 @@ extension CustomProxyExt on CustomProxy {
         'anytls',
         'masque',
         'trusttunnel',
+        'naive',
       }.contains(type),
       ProxyField.servername => type == 'vmess' || type == 'vless',
       ProxyField.alpn => const {
@@ -593,7 +597,8 @@ extension CustomProxyExt on CustomProxy {
         'vless',
         'trojan',
       }.contains(type),
-      ProxyField.plugin || ProxyField.udpOverTcp => type == 'ss',
+      ProxyField.plugin => type == 'ss',
+      ProxyField.udpOverTcp => type == 'ss' || type == 'naive',
       ProxyField.pluginMode ||
       ProxyField.pluginHost ||
       ProxyField.pluginPath ||
@@ -1263,6 +1268,9 @@ abstract class Dns with _$Dns {
     @Default(FakeIpFilterMode.blacklist)
     @JsonKey(name: 'fake-ip-filter-mode')
     FakeIpFilterMode fakeIpFilterMode,
+    @Default(false)
+    @JsonKey(name: 'fake-ip-disable-mapping')
+    bool fakeIpDisableMapping,
     @Default(1) @JsonKey(name: 'fake-ip-ttl') int fakeIpTtl,
     @Default({})
     @JsonKey(name: 'nameserver-policy')
