@@ -45,6 +45,7 @@ fn loaded(app: &App) -> Profile {
         system_version: String::new(),
         build: String::new(),
         writes: Default::default(),
+        net: None,
     };
     let source = setup.source(&host, None).unwrap();
     let recipe = setup.recipe(&host, false, source).compose(&[]);

@@ -115,7 +115,7 @@ jobs:
 
   desktop:
     name: Desktop ${{ matrix.platform }}
-    if: (github.event_name == 'workflow_dispatch' || !github.event.repository.private) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    if: ${{ false }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -278,7 +278,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          submodules: true
+          submodules: recursive
 
       - name: Setup Rust cache
         if: matrix.workspaces
@@ -356,8 +356,6 @@ jobs:
 
   version:
     name: Version
-    # Releases publish where the release links point: the public repository.
-    if: &release github.repository == 'concord-net/FlClash' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.version }}
@@ -375,21 +373,24 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-pre\.[0-9]+(\+[0-9]+)?)?$ ]]; then
-            echo "::error::$TAG is neither vX.Y.Z nor vX.Y.Z-pre.N[+M]"
-            exit 1
+            vers="$(sed -n 's/^version: \(.*\+[0-9]*\)$/\1/p' pubspec.yaml)"
+            echo "version=$vers" >> "$GITHUB_OUTPUT"
+          else
+            name="${BASH_REMATCH[1]}"
+            committed="$(sed -n 's/^version: .*+\([0-9]*\)$/\1/p' pubspec.yaml)"
+            build="$(date -u +%Y%m%d%H)"
+            if ((build <= ${committed:-0})); then
+              build=$((committed + 1))
+            fi
+            echo "version=$name+$build" >> "$GITHUB_OUTPUT"
+            echo "$TAG builds $name+$build"
           fi
-          name="${BASH_REMATCH[1]}"
-          committed="$(sed -n 's/^version: .*+\([0-9]*\)$/\1/p' pubspec.yaml)"
-          build="$(date -u +%Y%m%d%H)"
-          if ((build <= ${committed:-0})); then
-            build=$((committed + 1))
-          fi
-          echo "version=$name+$build" >> "$GITHUB_OUTPUT"
-          echo "$TAG builds $name+$build"
 
   build:
-    if: *release
-    needs: version
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [ dart, plugins, android, rust, rust-core, windows-helper-test, version ]
+    permissions:
+      contents: write
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -397,33 +398,33 @@ jobs:
         include:
           - platform: android
             os: ubuntu-latest
-          - platform: ios
-            os: macos-latest
-            arch: arm64
-          - platform: ohos
-            os: ubuntu-latest
-            arch: arm64
-          - platform: windows
-            os: Windows-2022
-            arch: amd64
-            flutter-channel: master
-          - platform: linux
-            os: ubuntu-22.04
-            arch: amd64
-          - platform: macos
-            os: macos-latest
-            arch: amd64
-          - platform: macos
-            os: macos-latest
-            arch: arm64
-          - platform: windows
-            os: windows-11-arm
-            arch: arm64
-            flutter-channel: master
-          - platform: linux
-            os: ubuntu-24.04-arm
-            arch: arm64
-            flutter-channel: master
+          # - platform: ios
+          #   os: macos-latest
+          #   arch: arm64
+          # - platform: ohos
+          #   os: ubuntu-latest
+          #   arch: arm64
+          # - platform: windows
+          #   os: Windows-2022
+          #   arch: amd64
+          #   flutter-channel: master
+          # - platform: linux
+          #   os: ubuntu-22.04
+          #   arch: amd64
+          # - platform: macos
+          #   os: macos-latest
+          #   arch: amd64
+          # - platform: macos
+          #   os: macos-latest
+          #   arch: arm64
+          # - platform: windows
+          #   os: windows-11-arm
+          #   arch: arm64
+          #   flutter-channel: master
+          # - platform: linux
+          #   os: ubuntu-24.04-arm
+          #   arch: arm64
+          #   flutter-channel: master
 
     steps:
       - name: Setup rust
@@ -450,18 +451,13 @@ jobs:
 
       - name: Setup Android Signing
         if: startsWith(matrix.platform,'android')
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE }}
-          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          SIGNING_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/keystore.jks
-          chmod 600 android/app/keystore.jks
+          echo "${{ secrets.KEYSTORE }}" | base64 --decode > android/app/keystore.jks
+          # echo "${{ secrets.SERVICE_JSON }}" | base64 --decode > android/app/google-services.json
           {
-            printf 'keyAlias=%s\n' "$SIGNING_KEY_ALIAS"
-            printf 'storePassword=%s\n' "$SIGNING_STORE_PASSWORD"
-            printf 'keyPassword=%s\n' "$SIGNING_KEY_PASSWORD"
+            echo "keyAlias=${{ secrets.KEY_ALIAS }}"
+            echo "storePassword=${{ secrets.STORE_PASSWORD }}"
+            echo "keyPassword=${{ secrets.KEY_PASSWORD }}"
           } >> android/local.properties
 
       - name: Setup Gradle
@@ -570,7 +566,14 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
         # `dart run` first runs every build hook for this runner, Linux GTK and the Core included; the packager builds them for the target itself.
-        run: dart tool/package.dart ${{ matrix.platform }} ${{ matrix.platform == 'macos' && format('--arch {0}', matrix.arch) || '' }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
+        run: dart tool/package.dart ${{ matrix.platform }} ${{ matrix.platform == 'android' && '--arch arm64' || '' }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
+
+      - name: Setup upterm session
+        if: failure() && matrix.platform == 'android'
+        with:
+          wait-timeout-minutes: 20
+          detached: true
+        uses: owenthereal/action-upterm@v2
 
       - name: Upload
         uses: actions/upload-artifact@v4
@@ -579,7 +582,15 @@ jobs:
           path: ./dist
           overwrite: true
 
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ./dist/*.apk
+          generate_release_notes: true
+
   upload:
+    if: ${{ false }}
     permissions:
       contents: write
     needs: [ version, build, dart, plugins, android, rust, rust-core, windows-helper-test ]

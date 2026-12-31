@@ -42,6 +42,7 @@ _AppSettingProps _$AppSettingPropsFromJson(
   silentLaunch: json['silentLaunch'] as bool? ?? false,
   autoRun: json['autoRun'] as bool? ?? false,
   openLogs: json['openLogs'] as bool? ?? false,
+  scriptConsoleLogs: json['scriptConsoleLogs'] as bool? ?? false,
   closeConnections: json['closeConnections'] as bool? ?? true,
   delayTestTimeout:
       (json['delayTestTimeout'] as num?)?.toInt() ?? defaultDelayTestTimeout,
@@ -129,6 +130,7 @@ Map<String, dynamic> _$AppSettingPropsToJson(_AppSettingProps instance) =>
       'silentLaunch': instance.silentLaunch,
       'autoRun': instance.autoRun,
       'openLogs': instance.openLogs,
+      'scriptConsoleLogs': instance.scriptConsoleLogs,
       'closeConnections': instance.closeConnections,
       'delayTestTimeout': instance.delayTestTimeout,
       'tabAnimation': _$TabAnimationEnumMap[instance.tabAnimation]!,

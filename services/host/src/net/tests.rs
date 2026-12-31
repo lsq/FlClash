@@ -17,6 +17,7 @@ async fn asks(url: String, strict: bool, into: &Path) -> Result<StatusCode, Stri
         headers: vec![],
         login: None,
         body: None,
+        body_bytes: None,
         inflates: false,
         connect: None,
         moved: watch::Sender::new(Moved::default()),
@@ -31,6 +32,7 @@ async fn asks(url: String, strict: bool, into: &Path) -> Result<StatusCode, Stri
     let target = Target {
         file: Some(into.to_owned()),
         max_bytes: 100,
+        any_status: false,
     };
     let reply = exchange.run(&tls, Some(target)).await;
     reply

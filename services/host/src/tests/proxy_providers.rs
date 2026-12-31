@@ -99,6 +99,7 @@ fn an_import_reaches_the_core_with_every_provider_and_proxy_of_the_file() -> cra
         system_version: String::new(),
         build: String::new(),
         writes: Default::default(),
+        net: None,
     };
     let source = setup.source(&host, None)?;
     let recipe = setup.recipe(&host, true, source);
@@ -320,6 +321,7 @@ pub(super) fn host(app: &App) -> HostFacts {
         system_version: String::new(),
         build: String::new(),
         writes: Default::default(),
+        net: None,
     }
 }
 

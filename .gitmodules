@@ -4,5 +4,5 @@
 	branch = main
 [submodule "concord"]
 	path = concord
-	url = git@github.com:concord-net/concord.git
-	branch = main
+	url = git@github.com:lsq/concord.git
+	branch = flclash-concord

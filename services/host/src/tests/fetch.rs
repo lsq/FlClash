@@ -133,6 +133,7 @@ impl App {
                 system_version: String::new(),
                 build: String::new(),
                 writes: Default::default(),
+                net: None,
             },
             state: Arc::new(Worker::start("state", open).unwrap()),
             topics,

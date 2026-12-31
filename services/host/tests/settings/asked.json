@@ -18,6 +18,7 @@
  "appSettingProps/silentLaunch": [],
  "appSettingProps/autoRun": [],
  "appSettingProps/openLogs": [],
+ "appSettingProps/scriptConsoleLogs": [],
  "appSettingProps/closeConnections": [],
  "appSettingProps/delayTestTimeout": [
   "patch"

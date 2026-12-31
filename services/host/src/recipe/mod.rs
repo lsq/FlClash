@@ -24,6 +24,7 @@ use crate::files::{
     profile_entries, read_text, resolve, rule_set_entry, script_entry, stamp, write_text, PROVIDERS,
 };
 use crate::making::Writes;
+use crate::net::Net;
 use crate::profiles;
 use crate::proxies::name;
 use crate::queries;
@@ -80,6 +81,7 @@ pub(crate) struct HostFacts {
     /// Which of the app's this is.
     pub build: String,
     pub writes: Writes,
+    pub net: Option<Net>,
 }
 
 #[derive(Clone, Copy, PartialEq)]

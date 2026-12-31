@@ -8,12 +8,15 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use concord_common::sync::lock;
-use concord_compose::{Console, Host, Level};
+use concord_compose::{
+    Console, Host, Level, ScriptFetch, ScriptFetchError, ScriptFetchRequest, ScriptFetchResponse,
+};
 use concord_proto::ApiError;
 use sha2::{Digest, Sha256};
 
 use crate::fetch::LARGEST;
 use crate::files::{hex, resolve, write_private};
+use crate::net::{Request, Timeout};
 use crate::recipe::HostFacts;
 use crate::worker::closed;
 
@@ -156,6 +159,32 @@ impl Host for Files<'_> {
             let line = format!("[profile script] {name}: {level}: {line}");
             said.borrow_mut().push(line);
         })
+    }
+
+    fn fetch(&self) -> Option<ScriptFetch> {
+        let net = self.host.net.clone()?;
+        Some(Arc::new(move |request: ScriptFetchRequest| {
+            let net = net.clone();
+            Box::pin(async move {
+                let method = hyper::Method::from_bytes(request.method.as_bytes())
+                    .map_err(|error| ScriptFetchError::new(error.to_string()))?;
+                let mut sent = Request::new(
+                    method,
+                    request.url,
+                    Timeout::Whole(std::time::Duration::from_secs(10)),
+                );
+                sent.headers = request.headers;
+                sent.body_bytes = request.body.map(String::into_bytes);
+                let reply = net
+                    .read(sent, LARGEST)
+                    .await
+                    .map_err(|error| ScriptFetchError::new(error.to_string()))?;
+                Ok(ScriptFetchResponse {
+                    status: reply.status.as_u16(),
+                    text: String::from_utf8_lossy(&reply.body).into_owned(),
+                })
+            })
+        }))
     }
 }
 

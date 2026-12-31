@@ -308,6 +308,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get logcat => 'Logcat';
 
   @override
+  String get scriptConsoleLogs => 'Script console logs';
+
+  @override
+  String get scriptConsoleLogsDesc =>
+      'Show console output from profile scripts in app logs.';
+
+  @override
   String get autoCheckUpdate => 'Auto check for updates';
 
   @override

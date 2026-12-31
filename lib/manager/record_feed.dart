@@ -64,6 +64,23 @@ class Feeds {
   }
 }
 
+const _profileScriptLogPrefix = '[profile script]';
+
+bool isProfileScriptLog(LogEntry entry) {
+  final text = entry.text;
+  return text.startsWith(_profileScriptLogPrefix) ||
+      text.startsWith('[APP] $_profileScriptLogPrefix');
+}
+
+List<LogEntry> visibleCoreLogs(
+  List<LogEntry> entries, {
+  required bool showScriptLogs,
+}) => showScriptLogs
+    ? entries
+    : entries
+          .where((entry) => !isProfileScriptLog(entry))
+          .toList(growable: false);
+
 /// Fills the lists of connections, DNS queries and log lines.
 sealed class RecordFeed {
   static const _hosts = 'records';
@@ -179,12 +196,21 @@ sealed class RecordFeed {
         .update((count) => count + entries.length + dropped);
   }
 
-  void _list(List<LogEntry> lines) =>
-      _logs.value = FixedList(maxLogsLength, list: lines.map(logOf).toList());
+  void _list(List<LogEntry> lines) {
+    final visible = visibleCoreLogs(
+      lines,
+      showScriptLogs: ref.read(appSettingProvider).scriptConsoleLogs,
+    );
+    _logs.value = FixedList(maxLogsLength, list: visible.map(logOf).toList());
+  }
 
   void _said(List<LogEntry> entries, {bool own = false}) {
-    _logs.addLogs(entries.map(logOf));
-    for (final entry in own ? const <LogEntry>[] : entries) {
+    final visible = visibleCoreLogs(
+      entries,
+      showScriptLogs: ref.read(appSettingProvider).scriptConsoleLogs,
+    );
+    _logs.addLogs(visible.map(logOf));
+    for (final entry in own ? const <LogEntry>[] : visible) {
       if (entry.level == LogLevel.error.name && entry.time >= _shownSince) {
         throttler.call(
           FunctionTag.coreErrorNotifier,

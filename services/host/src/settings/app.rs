@@ -99,6 +99,7 @@ pub(super) const APP: &Model = &[
     ("silentLaunch", Flag, "false"),
     ("autoRun", Flag, "false"),
     ("openLogs", Flag, "false"),
+    ("scriptConsoleLogs", Flag, "false"),
     ("closeConnections", Flag, "true"),
     ("delayTestTimeout", Whole, "8000"),
     ("tabAnimation", Word(&["slide", "fade"]), "\"fade\""),

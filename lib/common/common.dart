@@ -45,4 +45,5 @@ export 'transparent_ports.dart';
 export 'web_page.dart';
 export 'windows_elevation.dart';
 export 'yaml.dart';
+export 'yaml_quote.dart';
 export 'yaml_writer.dart';

@@ -217,40 +217,44 @@ impl Host {
         }));
         let is_desktop = HostKind::of(&device.os) == HostKind::Desktop;
         let starts_itself = !device.developer_build && !device.debug;
-        let sources = Arc::new_cyclic(|sources: &Weak<Sources>| Sources {
-            state: self.state.clone(),
-            usage: self.usage.clone(),
-            icons: self.icons.clone(),
-            settings: self.settings.clone(),
-            host: HostFacts {
-                home: self.home.files.clone(),
-                os: device.os,
-                developer_build: device.developer_build,
-                user_agent: device.user_agent,
-                hostname: default_hostname(&device.device_names),
-                language: device.language.replace('_', "-"),
-                system_version: device.system_version,
-                build: self.build.clone(),
-                writes: Default::default(),
-            },
-            net: Net::new(Arc::new(sources.clone()), device.roots.into_bytes().into()),
-            sdk_int: device.sdk_int,
-            starts_itself,
-            own_app,
-            relay: self.relay.clone(),
-            reader,
-            alone: Mutex::default(),
-            record: (!is_desktop).then(|| Record::new(self.home.data.join("replayed"))),
-            status: OnceLock::new(),
-            last: Default::default(),
-            bypasses: Default::default(),
-            changes: Default::default(),
-            provided: Default::default(),
-            language: Default::default(),
-            records: self.records.clone(),
-            #[cfg(any(test, extension))]
-            shared,
-            log,
+        let sources = Arc::new_cyclic(|sources: &Weak<Sources>| {
+            let net = Net::new(Arc::new(sources.clone()), device.roots.into_bytes().into());
+            Sources {
+                state: self.state.clone(),
+                usage: self.usage.clone(),
+                icons: self.icons.clone(),
+                settings: self.settings.clone(),
+                host: HostFacts {
+                    home: self.home.files.clone(),
+                    os: device.os,
+                    developer_build: device.developer_build,
+                    user_agent: device.user_agent,
+                    hostname: default_hostname(&device.device_names),
+                    language: device.language.replace('_', "-"),
+                    system_version: device.system_version,
+                    build: self.build.clone(),
+                    writes: Default::default(),
+                    net: Some(net.clone()),
+                },
+                net,
+                sdk_int: device.sdk_int,
+                starts_itself,
+                own_app,
+                relay: self.relay.clone(),
+                reader,
+                alone: Mutex::default(),
+                record: (!is_desktop).then(|| Record::new(self.home.data.join("replayed"))),
+                status: OnceLock::new(),
+                last: Default::default(),
+                bypasses: Default::default(),
+                changes: Default::default(),
+                provided: Default::default(),
+                language: Default::default(),
+                records: self.records.clone(),
+                #[cfg(any(test, extension))]
+                shared,
+                log,
+            }
         });
         let updates = device.updates;
         let updates = updates.unwrap_or_else(|| self.home.cache.join("update"));

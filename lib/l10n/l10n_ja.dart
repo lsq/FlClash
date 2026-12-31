@@ -307,6 +307,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get logcat => 'ログキャプチャ';
 
   @override
+  String get scriptConsoleLogs => 'スクリプトコンソールログ';
+
+  @override
+  String get scriptConsoleLogsDesc => 'プロファイルスクリプトのコンソール出力をアプリログに表示します。';
+
+  @override
   String get autoCheckUpdate => '更新の自動チェック';
 
   @override

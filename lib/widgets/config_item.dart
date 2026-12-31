@@ -57,12 +57,14 @@ abstract class _ConfigItem<T> extends ConsumerWidget {
     required this.selector,
     required this.title,
     required this.onChanged,
+    this.subtitle,
     this.leading,
     this.minVerticalPadding,
   });
 
   final ProviderListenable<T> selector;
   final ConfigLabel title;
+  final ConfigLabel? subtitle;
   final ConfigWriter<T> onChanged;
   final Widget? leading;
   final double? minVerticalPadding;
@@ -79,6 +81,11 @@ abstract class _ConfigItem<T> extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     return buildItem(context, ref, appLocalizations, ref.watch(selector));
   }
+
+  Widget? buildSubtitle(AppLocalizations appLocalizations) {
+    final subtitle = this.subtitle;
+    return subtitle == null ? null : Text(subtitle(appLocalizations));
+  }
 }
 
 class ConfigToggleItem extends _ConfigItem<bool> {
@@ -87,6 +94,7 @@ class ConfigToggleItem extends _ConfigItem<bool> {
     required super.selector,
     required super.title,
     required super.onChanged,
+    super.subtitle,
     super.leading,
     super.minVerticalPadding,
     this.enabled = true,
@@ -105,6 +113,7 @@ class ConfigToggleItem extends _ConfigItem<bool> {
       leading: leading,
       minVerticalPadding: minVerticalPadding,
       title: Text(title(appLocalizations)),
+      subtitle: buildSubtitle(appLocalizations),
       value: value,
       onChanged: enabled ? (value) => onChanged(ref, value) : null,
     );

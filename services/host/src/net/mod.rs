@@ -76,6 +76,8 @@ pub(crate) struct Request {
     pub login: Option<Arc<Login>>,
     /// The file that is sent.
     pub body: Option<PathBuf>,
+    /// Bytes sent in place of a file.
+    pub body_bytes: Option<Vec<u8>>,
     pub timeout: Timeout,
     /// Told what has moved of the body sent, then of the one received.
     pub moved: watch::Sender<Moved>,
@@ -94,6 +96,7 @@ impl Request {
             headers: vec![],
             login: None,
             body: None,
+            body_bytes: None,
             timeout,
             moved: watch::Sender::default(),
             goes_direct: false,
@@ -179,14 +182,28 @@ impl Net {
     /// `max_bytes` are of the body, both as sent and as inflated.
     pub async fn download(&self, request: Request, file: &Path, max_bytes: u64) -> Answer<Reply> {
         let file = Some(file.to_owned());
-        self.exchange(request, Some(Target { file, max_bytes }))
-            .await
+        self.exchange(
+            request,
+            Some(Target {
+                file,
+                max_bytes,
+                any_status: false,
+            }),
+        )
+        .await
     }
 
     pub async fn read(&self, request: Request, max_bytes: u64) -> Answer<Reply> {
         let file = None;
-        self.exchange(request, Some(Target { file, max_bytes }))
-            .await
+        self.exchange(
+            request,
+            Some(Target {
+                file,
+                max_bytes,
+                any_status: true,
+            }),
+        )
+        .await
     }
 
     /// Leaves the body of the answer unread.
@@ -210,6 +227,7 @@ impl Net {
             headers,
             login: request.login,
             body: request.body,
+            body_bytes: request.body_bytes,
             inflates,
             connect: match limit {
                 Timeout::Whole(_) => None,
@@ -270,6 +288,8 @@ struct Target {
     /// None for the memory.
     file: Option<PathBuf>,
     max_bytes: u64,
+    /// Reads the body of an error answer as well.
+    any_status: bool,
 }
 
 struct Exchange {
@@ -278,6 +298,7 @@ struct Exchange {
     headers: Vec<(String, String)>,
     login: Option<Arc<Login>>,
     body: Option<PathBuf>,
+    body_bytes: Option<Vec<u8>>,
     inflates: bool,
     connect: Option<Duration>,
     moved: watch::Sender<Moved>,
@@ -316,7 +337,11 @@ impl Exchange {
             }
             let headers = answer.headers().clone();
             let mut body = vec![];
-            if let Some(Target { file, max_bytes }) = target.filter(|_| status.is_success()) {
+            let any_status = target.as_ref().is_some_and(|target| target.any_status);
+            if let Some(Target {
+                file, max_bytes, ..
+            }) = target.filter(|_| status.is_success() || any_status)
+            {
                 match file {
                     None => self.copy(answer, &mut body, max_bytes).await?,
                     Some(path) => {
@@ -384,7 +409,11 @@ impl Exchange {
             };
             request = request.header(name, value);
         }
-        let request = request.body(Upload::open(self.body.as_deref(), &self.moved)?);
+        let request = request.body(Upload::open(
+            self.body.as_deref(),
+            self.body_bytes.as_deref(),
+            &self.moved,
+        )?);
         let request = request.map_err(|error| failed("request_error", error))?;
         let answer = sender.send_request(request).await.map_err(unanswered)?;
         match answer.status() {

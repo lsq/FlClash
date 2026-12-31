@@ -19,15 +19,17 @@ class ProfilesAction extends _$ProfilesAction {
   Future<void> deleteProfile(int id) =>
       ref.read(profilesProvider.notifier).del(id);
 
-  Future<String?> validateConfigWithData(List<int> data) =>
-      withStagedFile(data, (file) => _refusalOf(host.client.checkConfig(file)));
+  Future<String?> validateConfigWithData(List<int> data) => withStagedFile(
+    quoteKnownStringFieldsInBytes(Uint8List.fromList(data)),
+    (file) => _refusalOf(host.client.checkConfig(file)),
+  );
 
   Future<void> renameProfile(int id, String label) =>
       ref.read(profilesProvider.notifier).rename(id, label);
 
   Future<void> _saveFile(Profile profile, Uint8List bytes) {
     final profiles = ref.read(profilesProvider.notifier);
-    return withStagedFile(bytes, (file) async {
+    return withStagedFile(quoteKnownStringFieldsInBytes(bytes), (file) async {
       final making = host.client.makeConfig(file, profile.ageSecretKey);
       if (await _refusalOf(making) case final issue?) {
         throw MessageException(issue);

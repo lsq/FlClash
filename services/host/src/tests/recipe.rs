@@ -28,6 +28,7 @@ fn host(home: &Path, os: &str, case: &Json) -> HostFacts {
         system_version: String::new(),
         build: String::new(),
         writes: Default::default(),
+        net: None,
     }
 }
 
@@ -157,6 +158,7 @@ async fn what_every_setting_sends_is_what_the_core_is_checked_with() -> Result<(
             },
             build: String::new(),
             writes: Default::default(),
+            net: None,
         };
         let source = setup.source(&host, None)?;
         let recipe = setup.recipe(&host, true, source);

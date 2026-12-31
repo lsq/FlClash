@@ -12,17 +12,24 @@ use crate::Error;
 
 const PIECE: u64 = 64 * 1024;
 
-/// What a request sends: a file, piece by piece as the server takes it, or nothing.
+/// What a request sends: a file or in-memory bytes, piece by piece as the server takes them,
+/// or nothing.
 pub(super) struct Upload {
     file: Option<File>,
+    bytes: Bytes,
     left: u64,
     moved: watch::Sender<Moved>,
 }
 
 impl Upload {
-    pub fn open(path: Option<&Path>, moved: &watch::Sender<Moved>) -> Answer<Self> {
+    pub fn open(
+        path: Option<&Path>,
+        bytes: Option<&[u8]>,
+        moved: &watch::Sender<Moved>,
+    ) -> Answer<Self> {
         let mut upload = Upload {
             file: None,
+            bytes: Bytes::new(),
             left: 0,
             moved: moved.clone(),
         };
@@ -30,8 +37,11 @@ impl Upload {
             let file = File::open(path).map_err(Error::io(path))?;
             upload.left = file.metadata().map_err(Error::io(path))?.len();
             upload.file = Some(file);
+        } else if let Some(bytes) = bytes {
+            upload.bytes = Bytes::copy_from_slice(bytes);
+            upload.left = upload.bytes.len() as u64;
         }
-        let total = path.is_some().then_some(upload.left);
+        let total = (path.is_some() || bytes.is_some()).then_some(upload.left);
         moved.send_replace(Moved { done: 0, total });
         Ok(upload)
     }
@@ -43,6 +53,14 @@ impl Upload {
         self.moved
             .send_modify(|moved| moved.done += piece.len() as u64);
         Ok(piece.into())
+    }
+
+    fn bytes_piece(&mut self) -> Bytes {
+        let take = self.left.min(PIECE) as usize;
+        let piece = self.bytes.split_to(take);
+        self.left -= take as u64;
+        self.moved.send_modify(|moved| moved.done += take as u64);
+        piece
     }
 }
 
@@ -56,6 +74,10 @@ impl Body for Upload {
     ) -> Poll<Option<io::Result<Frame<Bytes>>>> {
         if self.is_end_stream() {
             return Poll::Ready(None);
+        }
+        if !self.bytes.is_empty() {
+            let piece = self.bytes_piece();
+            return Poll::Ready(Some(Ok(Frame::data(piece))));
         }
         let mut file = self.file.take().expect("nothing is left without a file");
         let piece = self.piece(&mut file);
